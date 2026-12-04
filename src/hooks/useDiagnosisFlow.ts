@@ -9,6 +9,7 @@ interface UseDiagnosisFlowProps {
   images: PlantImage[];
   questionsAndAnswers: string;
   rankedDiagnoses?: string; // if provided, skip initial diagnosis API
+  caseNotes?: string; // hidden analysis notes for the final diagnosis
   userComment?: string; // propagate standalone user comment to final diagnosis
 }
 
@@ -16,6 +17,7 @@ export function useDiagnosisFlow({
   images,
   questionsAndAnswers,
   rankedDiagnoses,
+  caseNotes,
   userComment,
 }: UseDiagnosisFlowProps) {
   // Diagnosis result and loading state live in the context — the single
@@ -94,9 +96,10 @@ export function useDiagnosisFlow({
       const signal = abortRef.current.signal;
 
       let ranked = rankedDiagnoses;
+      let notes = caseNotes || '';
       if (!rankedDiagnoses) {
-        // Ranked diagnoses aren't persisted, so a refreshed results page
-        // re-runs the analysis step to rebuild them
+        // Only for sessions without a stored ranking (e.g. saved by an older
+        // version): re-run the analysis step to rebuild it
         logger.debug('useDiagnosisFlow: Calling runAnalysis...');
         const initialResult = await runAnalysis(
           images,
@@ -108,6 +111,7 @@ export function useDiagnosisFlow({
           initialResult
         );
         ranked = initialResult.rankedDiagnoses;
+        notes = initialResult.caseNotes;
         setInitialDiagnosisComplete(true);
       } else {
         setInitialDiagnosisComplete(true); // already done earlier
@@ -126,6 +130,7 @@ export function useDiagnosisFlow({
             images,
             questionsAndAnswers,
             ranked || '',
+            notes,
             userComment || '',
             abortRef.current?.signal,
             (fields) => setPartialDiagnosis(fields)
@@ -204,6 +209,7 @@ export function useDiagnosisFlow({
     images,
     questionsAndAnswers,
     rankedDiagnoses,
+    caseNotes,
     userComment,
     isDiagnosing,
     setDiagnosisResult,

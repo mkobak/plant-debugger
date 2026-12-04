@@ -29,7 +29,8 @@ export const POST = withApiRoute(
     const prompt = createFinalDiagnosisPrompt(
       data.questionsAndAnswers || '',
       data.userComment || '',
-      data.rankedDiagnoses || ''
+      data.rankedDiagnoses || '',
+      data.caseNotes || ''
     );
 
     const stream = await geminiCallStream({

@@ -18,6 +18,10 @@ export interface DiagnosticQuestion {
   type: 'yes_no' | 'multiple_choice';
   options?: string[];
   required: boolean;
+  /** Hidden: what a Yes / No answer indicates, per the analysis that asked
+   *  the question. Passed to the final diagnosis with the answer. */
+  ifYes?: string;
+  ifNo?: string;
 }
 
 export interface DiagnosticAnswer {

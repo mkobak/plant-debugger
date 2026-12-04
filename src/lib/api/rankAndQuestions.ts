@@ -4,52 +4,73 @@
  */
 
 import type { DiagnosticQuestion } from '@/types';
+import { formatOpinion, type OpinionItem } from './opinions';
 
 export interface RankAndQuestions {
   rankedDiagnoses: string;
+  /** Hidden briefing for the final diagnosis (never shown to the user). */
+  caseSummary: string;
   questions: DiagnosticQuestion[];
 }
 
-const QUESTION_KEYS = ['Q1', 'Q2', 'Q3', 'Q4', 'Q5'] as const;
+const MAX_QUESTIONS = 5;
+/** Must stay within TEXT_LIMITS.caseNotes (validation.ts). */
+export const MAX_CASE_NOTES_CHARS = 3000;
+
+function str(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
 
 /** Parses the JSON-mode output of the rank+questions call. Throws on
  *  malformed JSON or a missing ranking so the caller can fall back. */
 export function parseRankAndQuestions(text: string): RankAndQuestions {
   if (!text.trim()) throw new Error('Empty JSON response');
   const data = JSON.parse(text) as Record<string, unknown>;
-  const ranked =
-    typeof data.rankedDiagnoses === 'string' ? data.rankedDiagnoses.trim() : '';
+  const ranked = str(data.rankedDiagnoses);
   if (!ranked) throw new Error('Missing rankedDiagnoses');
 
+  const rawQuestions = Array.isArray(data.questions) ? data.questions : [];
   const questions: DiagnosticQuestion[] = [];
-  QUESTION_KEYS.forEach((key, i) => {
-    const value = data[key];
-    if (typeof value === 'string' && value.trim()) {
-      questions.push({
-        id: `q${i + 1}`,
-        question: value.trim(),
-        type: 'yes_no',
-        required: false,
-      });
-    }
-  });
-  return { rankedDiagnoses: ranked, questions };
+  for (const entry of rawQuestions) {
+    const q = (entry ?? {}) as Record<string, unknown>;
+    const question = str(q.question);
+    if (!question) continue;
+    questions.push({
+      id: `q${questions.length + 1}`,
+      question,
+      type: 'yes_no',
+      required: false,
+      ...(str(q.ifYes) && { ifYes: str(q.ifYes) }),
+      ...(str(q.ifNo) && { ifNo: str(q.ifNo) }),
+    });
+    if (questions.length === MAX_QUESTIONS) break;
+  }
+  return {
+    rankedDiagnoses: ranked,
+    caseSummary: str(data.caseSummary),
+    questions,
+  };
 }
 
-/** Local stand-in for the model ranking when that call fails: unique
- *  diagnoses in first-seen order, capped at 5. */
-export function fallbackRanking(rawDiagnoses: string[]): string {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const raw of rawDiagnoses) {
-    for (const item of raw.split(',')) {
-      const name = item.trim();
-      const key = name.toLowerCase();
-      if (!name || seen.has(key)) continue;
-      seen.add(key);
-      out.push(name);
-      if (out.length === 5) return out.join(', ');
-    }
+/**
+ * Hidden notes the client carries from the analysis step to the final
+ * diagnosis: the case summary plus each expert's observations. Bounded so
+ * it always passes the server-side text limit on the way back.
+ */
+export function buildCaseNotes(
+  caseSummary: string,
+  opinions: OpinionItem[][]
+): string {
+  const lines: string[] = [];
+  if (caseSummary) lines.push(`Case summary: ${caseSummary}`);
+  if (opinions.length > 0) {
+    lines.push('Independent observations:');
+    opinions.forEach((items, i) =>
+      lines.push(`- Expert ${i + 1}: ${formatOpinion(items)}`)
+    );
   }
-  return out.join(', ');
+  const notes = lines.join('\n');
+  return notes.length > MAX_CASE_NOTES_CHARS
+    ? `${notes.slice(0, MAX_CASE_NOTES_CHARS - 1)}…`
+    : notes;
 }

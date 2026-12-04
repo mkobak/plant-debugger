@@ -83,6 +83,8 @@ export interface AnalysisResult {
   identification: PlantIdentification;
   rawDiagnoses: string[];
   rankedDiagnoses: string;
+  /** Hidden notes for the final diagnosis (case summary + observations). */
+  caseNotes: string;
   questions: DiagnosticQuestion[];
 }
 
@@ -151,6 +153,7 @@ export async function runAnalysis(
           identification: event.identification,
           rawDiagnoses: event.rawDiagnoses,
           rankedDiagnoses: event.rankedDiagnoses,
+          caseNotes: typeof event.caseNotes === 'string' ? event.caseNotes : '',
           questions: Array.isArray(event.questions) ? event.questions : [],
         };
         if (Array.isArray(event.usage)) {
@@ -191,6 +194,7 @@ export async function getFinalDiagnosis(
   images: PlantImage[],
   questionsAndAnswers: string,
   rankedDiagnoses: string,
+  caseNotes: string,
   userComment: string,
   signal?: AbortSignal,
   /** Called with completed fields as the response streams in. */
@@ -209,6 +213,7 @@ export async function getFinalDiagnosis(
     const formData = createImageFormData(images);
     formData.append('questionsAndAnswers', questionsAndAnswers);
     formData.append('rankedDiagnoses', rankedDiagnoses);
+    if (caseNotes) formData.append('caseNotes', caseNotes);
     if (userComment) formData.append('userComment', userComment);
 
     const response = await fetch('/api/final-diagnosis', {

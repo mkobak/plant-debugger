@@ -1,7 +1,10 @@
 /// <reference types="jest" />
 import { describe, it, expect } from '@jest/globals';
+import { jest } from '@jest/globals';
 import {
   collectSuccessfulDiagnoses,
+  settleWithQuorum,
+  SkippedSlowCallError,
   type DiagnosisAttempt,
 } from '@/lib/api/diagnosisSelection';
 
@@ -63,5 +66,96 @@ describe('collectSuccessfulDiagnoses', () => {
     ]);
     expect(successes).toEqual([]);
     expect(failures).toEqual(['boom', 'string reason']);
+  });
+});
+
+describe('settleWithQuorum', () => {
+  const deferred = <T>() => {
+    let resolve!: (v: T) => void;
+    let reject!: (e: unknown) => void;
+    const promise = new Promise<T>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  };
+  const ok = (s: string) => s.length > 0;
+
+  afterEach(() => jest.useRealTimers());
+
+  it('resolves immediately once every call has settled', async () => {
+    const out = await settleWithQuorum(
+      [
+        Promise.resolve('a'),
+        Promise.reject(new Error('x')),
+        Promise.resolve('b'),
+      ],
+      ok,
+      2,
+      2000
+    );
+    expect(out.map((r) => r.status)).toEqual([
+      'fulfilled',
+      'rejected',
+      'fulfilled',
+    ]);
+  });
+
+  it('stops waiting for a straggler after quorum + grace', async () => {
+    jest.useFakeTimers();
+    const slow = deferred<string>();
+    const pending = settleWithQuorum(
+      [Promise.resolve('a'), Promise.resolve('b'), slow.promise],
+      ok,
+      2,
+      2000
+    );
+    await jest.advanceTimersByTimeAsync(1999);
+    let done = false;
+    pending.then(() => (done = true));
+    await Promise.resolve();
+    expect(done).toBe(false);
+    await jest.advanceTimersByTimeAsync(1);
+    const out = await pending;
+    expect(out[2].status).toBe('rejected');
+    expect((out[2] as PromiseRejectedResult).reason).toBeInstanceOf(
+      SkippedSlowCallError
+    );
+    // A late result is ignored rather than throwing
+    slow.resolve('late');
+  });
+
+  it('includes the straggler if it finishes within the grace period', async () => {
+    jest.useFakeTimers();
+    const slow = deferred<string>();
+    const pending = settleWithQuorum(
+      [Promise.resolve('a'), Promise.resolve('b'), slow.promise],
+      ok,
+      2,
+      2000
+    );
+    await jest.advanceTimersByTimeAsync(500);
+    slow.resolve('c');
+    const out = await pending;
+    expect(out.map((r) => r.status)).toEqual([
+      'fulfilled',
+      'fulfilled',
+      'fulfilled',
+    ]);
+  });
+
+  it('keeps waiting when successes are below quorum (failures and empty results do not count)', async () => {
+    jest.useFakeTimers();
+    const slow = deferred<string>();
+    const pending = settleWithQuorum(
+      [Promise.resolve('a'), Promise.resolve(''), slow.promise],
+      ok,
+      2,
+      2000
+    );
+    await jest.advanceTimersByTimeAsync(10_000);
+    slow.resolve('c');
+    const out = await pending;
+    expect(out[2].status).toBe('fulfilled');
   });
 });

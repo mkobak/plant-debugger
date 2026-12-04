@@ -2,10 +2,11 @@ export type ModelKey = 'modelHigh' | 'modelMedium' | 'modelLow';
 export type ModelBucket = 'gemini-4-hydrogen' | 'flash' | 'flash-lite';
 
 // Map ModelKey to concrete Gemini model names.
-// - modelHigh: one consensus opinion from a different model generation, so it
-//   is more independent of the two modelMedium opinions. Gemini 4 Hydrogen
-//   defaults to HIGH thinking: every call site must set a level explicitly.
-// - modelMedium: the fast workhorse (consensus x2, rank+questions, final).
+// - modelHigh: one consensus opinion from a different model generation (more
+//   independent of the two modelMedium opinions), plus rank+questions, where
+//   it was faster than 3.8 Flash and actually reasons at LOW. Gemini 4
+//   Hydrogen defaults to HIGH thinking: every call site must set a level.
+// - modelMedium: consensus opinions x2 and the streamed final report.
 // - modelLow: simple short tasks (identification, no-plant message); the only
 //   tier that supports MINIMAL thinking.
 export const MODEL_BY_KEY: Record<ModelKey, string> = {

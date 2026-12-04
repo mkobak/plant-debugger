@@ -30,6 +30,9 @@ interface PersistedImageRecord extends PersistedImageMeta {
   blob: Blob;
 }
 
+// rankedDiagnoses/caseNotes: analysis outputs the final diagnosis needs,
+// persisted so a refreshed results page doesn't re-run the analysis step.
+// Optional because sessions saved by older versions lack them.
 interface PersistedState {
   // Image ids in order (actual blobs stored separately)
   images: PersistedImageMeta[];
@@ -39,6 +42,8 @@ interface PersistedState {
   additionalComments: string;
   noPlantMessage: string;
   diagnosisResult: DiagnosisResult | null;
+  rankedDiagnoses?: string | null;
+  caseNotes?: string;
   lastDiagnosisSignature: string | null;
   lastQAImagesSignature: string | null;
 }
@@ -113,6 +118,8 @@ export async function saveDiagnosisState(params: {
   additionalComments: string;
   noPlantMessage: string;
   diagnosisResult: DiagnosisResult | null;
+  rankedDiagnoses?: string | null;
+  caseNotes?: string;
   lastDiagnosisSignature: string | null;
   lastQAImagesSignature: string | null;
 }): Promise<void> {
@@ -161,6 +168,8 @@ export async function saveDiagnosisState(params: {
       additionalComments: params.additionalComments,
       noPlantMessage: params.noPlantMessage,
       diagnosisResult: params.diagnosisResult,
+      rankedDiagnoses: params.rankedDiagnoses ?? null,
+      caseNotes: params.caseNotes ?? '',
       lastDiagnosisSignature: params.lastDiagnosisSignature,
       lastQAImagesSignature: params.lastQAImagesSignature,
     };
@@ -185,6 +194,8 @@ export async function loadDiagnosisState(): Promise<{
   additionalComments: string;
   noPlantMessage: string;
   diagnosisResult: DiagnosisResult | null;
+  rankedDiagnoses?: string | null;
+  caseNotes?: string;
   lastDiagnosisSignature: string | null;
   lastQAImagesSignature: string | null;
 } | null> {
@@ -243,6 +254,8 @@ export async function loadDiagnosisState(): Promise<{
       additionalComments: stateData.additionalComments || '',
       noPlantMessage: stateData.noPlantMessage || '',
       diagnosisResult: stateData.diagnosisResult || null,
+      rankedDiagnoses: stateData.rankedDiagnoses || null,
+      caseNotes: stateData.caseNotes || '',
       lastDiagnosisSignature: stateData.lastDiagnosisSignature || null,
       lastQAImagesSignature: stateData.lastQAImagesSignature || null,
     };

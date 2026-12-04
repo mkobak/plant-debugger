@@ -56,6 +56,9 @@ interface DiagnosisContextType {
   setRawInitialDiagnoses: (d: string[] | undefined) => void;
   rankedDiagnoses?: string;
   setRankedDiagnoses: (r: string | undefined) => void;
+  // Hidden analysis notes handed to the final diagnosis
+  caseNotes: string;
+  setCaseNotes: (notes: string) => void;
   lastDiagnosisSignature: string | null;
   setLastDiagnosisSignature: (sig: string | null) => void;
   lastQAImagesSignature: string | null;
@@ -116,6 +119,7 @@ export function DiagnosisProvider({ children }: DiagnosisProviderProps) {
   const [rankedDiagnoses, setRankedDiagnoses] = useState<string | undefined>(
     undefined
   );
+  const [caseNotes, setCaseNotes] = useState<string>('');
   const [lastDiagnosisSignature, setLastDiagnosisSignature] = useState<
     string | null
   >(null);
@@ -145,6 +149,7 @@ export function DiagnosisProvider({ children }: DiagnosisProviderProps) {
         setDiagnosisResult(null);
         setRawInitialDiagnoses(undefined);
         setRankedDiagnoses(undefined);
+        setCaseNotes('');
         setLastDiagnosisSignature(null);
         setLastQAImagesSignature(null);
         setQaProcessingSignature(null);
@@ -195,16 +200,23 @@ export function DiagnosisProvider({ children }: DiagnosisProviderProps) {
     });
   };
 
-  // Invalidate diagnosis if comments change
-  useEffect(() => {
-    if (diagnosisResult || lastDiagnosisSignature) {
+  // Editing the comment invalidates a finished diagnosis. This lives in the
+  // setter (user edits only), not in an effect on additionalComments: an
+  // effect also fired when a saved session was restored, wiping the restored
+  // diagnosis whenever the session had a comment.
+  const updateAdditionalComments = (comments: string) => {
+    setAdditionalComments(comments);
+    if (
+      comments !== additionalComments &&
+      (diagnosisResult || lastDiagnosisSignature)
+    ) {
       setDiagnosisResult(null);
       setRawInitialDiagnoses(undefined);
       setRankedDiagnoses(undefined);
+      setCaseNotes('');
       setLastDiagnosisSignature(null);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [additionalComments]);
+  };
 
   const resetAll = () => {
     setImages([]);
@@ -216,6 +228,7 @@ export function DiagnosisProvider({ children }: DiagnosisProviderProps) {
     setDiagnosisResult(null);
     setRawInitialDiagnoses(undefined);
     setRankedDiagnoses(undefined);
+    setCaseNotes('');
     setLastDiagnosisSignature(null);
     setLastQAImagesSignature(null);
     setQaProcessingSignature(null);
@@ -251,8 +264,9 @@ export function DiagnosisProvider({ children }: DiagnosisProviderProps) {
           setAdditionalComments(loaded.additionalComments || '');
           setNoPlantMessage(loaded.noPlantMessage || '');
           setDiagnosisResult(loaded.diagnosisResult || null);
-          setRawInitialDiagnoses(undefined); // not persisted yet
-          setRankedDiagnoses(undefined);
+          setRawInitialDiagnoses(undefined); // not persisted
+          setRankedDiagnoses(loaded.rankedDiagnoses || undefined);
+          setCaseNotes(loaded.caseNotes || '');
           setLastDiagnosisSignature(loaded.lastDiagnosisSignature || null);
           setLastQAImagesSignature(loaded.lastQAImagesSignature || null);
         }
@@ -285,6 +299,8 @@ export function DiagnosisProvider({ children }: DiagnosisProviderProps) {
         additionalComments,
         noPlantMessage,
         diagnosisResult,
+        rankedDiagnoses: rankedDiagnoses ?? null,
+        caseNotes,
         lastDiagnosisSignature,
         lastQAImagesSignature,
       });
@@ -300,6 +316,8 @@ export function DiagnosisProvider({ children }: DiagnosisProviderProps) {
     additionalComments,
     noPlantMessage,
     diagnosisResult,
+    rankedDiagnoses,
+    caseNotes,
     lastDiagnosisSignature,
     lastQAImagesSignature,
   ]);
@@ -320,7 +338,7 @@ export function DiagnosisProvider({ children }: DiagnosisProviderProps) {
     addAnswer,
     removeAnswer,
     additionalComments,
-    setAdditionalComments,
+    setAdditionalComments: updateAdditionalComments,
     noPlantMessage,
     setNoPlantMessage,
     diagnosisResult,
@@ -329,6 +347,8 @@ export function DiagnosisProvider({ children }: DiagnosisProviderProps) {
     setRawInitialDiagnoses,
     rankedDiagnoses,
     setRankedDiagnoses,
+    caseNotes,
+    setCaseNotes,
     lastDiagnosisSignature,
     setLastDiagnosisSignature,
     lastQAImagesSignature,

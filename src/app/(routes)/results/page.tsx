@@ -30,6 +30,7 @@ export default function ResultsPage() {
     additionalComments,
     plantIdentification,
     rankedDiagnoses,
+    caseNotes,
     lastDiagnosisSignature,
     setLastDiagnosisSignature,
     hydrated,
@@ -54,12 +55,17 @@ export default function ResultsPage() {
       parts.push(`Plant name: ${plantName}`);
     }
 
-    // Only include questions that have been answered
+    // Only include questions that have been answered. Each answer carries
+    // what the analysis expected it to indicate, so the final diagnosis
+    // interprets it the way the question was meant.
     const answeredQuestions = questions
       .map((question: DiagnosticQuestion) => {
         const answer = answers.find((a) => a.questionId === question.id);
         if (!answer || answer.skipped) return null;
-        return `${question.question}: ${answer.answer ? 'Yes' : 'No'}`;
+        const meaning = answer.answer ? question.ifYes : question.ifNo;
+        return `${question.question}: ${answer.answer ? 'Yes' : 'No'}${
+          meaning ? ` (expected to indicate: ${meaning})` : ''
+        }`;
       })
       .filter(Boolean);
 
@@ -90,6 +96,7 @@ export default function ResultsPage() {
     images,
     questionsAndAnswers,
     rankedDiagnoses,
+    caseNotes,
     userComment: additionalComments,
   });
 

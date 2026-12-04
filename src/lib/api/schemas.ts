@@ -113,8 +113,43 @@ export const finalDiagnosisSchema = {
   ],
 } as const;
 
+// One independent diagnosis opinion: names plus the visual evidence behind
+// each, so later steps receive observations rather than bare labels.
+export const diagnosisOpinionSchema = {
+  type: 'object',
+  properties: {
+    diagnoses: {
+      type: 'array',
+      minItems: '1',
+      maxItems: '3',
+      description: 'Up to three distinct diagnoses, most likely first.',
+      items: {
+        type: 'object',
+        properties: {
+          name: {
+            type: 'string',
+            description:
+              'Concise canonical condition name, e.g. "Spider mites", "Root rot", "Sun scorch", "Nitrogen deficiency". Use exactly "No bugs identified" if the plant looks healthy.',
+          },
+          evidence: {
+            type: 'string',
+            description:
+              'At most 15 words: the specific visual signs in the photos that support this diagnosis (what it looks like and where on the plant).',
+          },
+        },
+        required: ['name', 'evidence'],
+        propertyOrdering: ['name', 'evidence'],
+      },
+    },
+  },
+  required: ['diagnoses'],
+} as const;
+
 // Consensus ranking + clarifying questions in a single structured call.
-// rankedDiagnoses is generated first so the ranking informs the questions.
+// rankedDiagnoses and caseSummary are generated first so the questions build
+// on them. caseSummary and each question's ifYes/ifNo are never shown to the
+// user: they are handed to the final diagnosis together with the answers, so
+// the reasoning behind each question isn't lost between the two steps.
 export const rankAndQuestionsSchema = {
   type: 'object',
   properties: {
@@ -123,38 +158,45 @@ export const rankAndQuestionsSchema = {
       description:
         'Comma-separated ranked list (most likely first) of at most 5 distinct diagnoses, similar conditions merged and duplicates removed. Example: "Root rot, Spider mites, Nitrogen deficiency".',
     },
-    Q1: {
+    caseSummary: {
       type: 'string',
       description:
-        'Short yes/no question to help narrow down a plant diagnosis.',
+        'At most 50 words, for the specialist who makes the final diagnosis: the leading hypotheses, the decisive visual evidence, and what remains uncertain. Terse notes, not prose.',
     },
-    Q2: {
-      type: 'string',
+    questions: {
+      type: 'array',
+      minItems: '2',
+      maxItems: '5',
       description:
-        'Short yes/no question to help narrow down a plant diagnosis.',
-    },
-    Q3: {
-      type: 'string',
-      nullable: true,
-      description:
-        'Short yes/no question to help narrow down a plant diagnosis.',
-    },
-    Q4: {
-      type: 'string',
-      nullable: true,
-      description:
-        'Short yes/no question to help narrow down a plant diagnosis.',
-    },
-    Q5: {
-      type: 'string',
-      nullable: true,
-      description:
-        'Short yes/no question to help narrow down a plant diagnosis.',
+        'Two to five yes/no questions that best tell the leading hypotheses apart.',
+      items: {
+        type: 'object',
+        properties: {
+          question: {
+            type: 'string',
+            description:
+              'Short yes/no question an average plant owner can answer.',
+          },
+          ifYes: {
+            type: 'string',
+            description:
+              'At most 8 words: which diagnosis a Yes answer supports or rules out, e.g. "supports Root rot over Underwatering".',
+          },
+          ifNo: {
+            type: 'string',
+            description:
+              'At most 8 words: which diagnosis a No answer supports or rules out.',
+          },
+        },
+        required: ['question', 'ifYes', 'ifNo'],
+        propertyOrdering: ['question', 'ifYes', 'ifNo'],
+      },
     },
   },
-  required: ['rankedDiagnoses', 'Q1', 'Q2'],
-  propertyOrdering: ['rankedDiagnoses', 'Q1', 'Q2', 'Q3', 'Q4', 'Q5'],
+  required: ['rankedDiagnoses', 'caseSummary', 'questions'],
+  propertyOrdering: ['rankedDiagnoses', 'caseSummary', 'questions'],
 } as const;
 
 export type FinalDiagnosisSchema = typeof finalDiagnosisSchema;
 export type RankAndQuestionsSchema = typeof rankAndQuestionsSchema;
+export type DiagnosisOpinionSchema = typeof diagnosisOpinionSchema;

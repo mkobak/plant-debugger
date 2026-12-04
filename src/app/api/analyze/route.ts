@@ -1,8 +1,14 @@
 import { NextResponse } from 'next/server';
 import { withApiRoute, withResolution } from '@/lib/api/withApiRoute';
-import { geminiCall, isAbortError } from '@/lib/api/geminiCall';
+import {
+  geminiCall,
+  isAbortError,
+  isRetryableGeminiError,
+} from '@/lib/api/geminiCall';
 import {
   collectSuccessfulDiagnoses,
+  settleWithQuorum,
+  SkippedSlowCallError,
   type DiagnosisAttempt,
 } from '@/lib/api/diagnosisSelection';
 import {
@@ -10,10 +16,19 @@ import {
   createInitialDiagnosisPrompt,
   createRankAndQuestionsPrompt,
 } from '@/lib/api/prompts';
-import { rankAndQuestionsSchema } from '@/lib/api/schemas';
+import {
+  diagnosisOpinionSchema,
+  rankAndQuestionsSchema,
+} from '@/lib/api/schemas';
+import {
+  parseOpinion,
+  formatOpinion,
+  fallbackRanking,
+  type OpinionItem,
+} from '@/lib/api/opinions';
 import {
   parseRankAndQuestions,
-  fallbackRanking,
+  buildCaseNotes,
   type RankAndQuestions,
 } from '@/lib/api/rankAndQuestions';
 import { normalizePlantName } from '@/lib/api/plantName';
@@ -26,10 +41,7 @@ export const maxDuration = 60;
 // Consensus: three parallel opinions. Sampling parameters stay at the model
 // defaults (Google has deprecated temperature/top_p); diversity comes from
 // mixing model generations (Gemini 4 Hydrogen + 3.8 Flash). All three use LOW
-// thinking: the step waits for every call (up to its timeout), and Hydrogen
-// at MEDIUM measured ~11s vs ~4-6s at LOW, which delayed the questions screen
-// by ~6s. Each call is time-boxed so one slow call cannot gate the response
-// past its timeout — any success proceeds.
+// thinking: Hydrogen at MEDIUM measured ~11s vs ~4-6s at LOW.
 const CALL_CONFIGS: Array<{
   modelKey: ModelKey;
   thinkingLevel: ThinkingLevel;
@@ -56,25 +68,41 @@ const CALL_CONFIGS: Array<{
   },
 ];
 
+// Stop waiting once two opinions are in and the third has had this much
+// longer: a slow straggler no longer sets the pace of the questions screen.
+const OPINION_QUORUM = 2;
+const OPINION_GRACE_MS = 2_000;
+
+// Rank+questions runs on Hydrogen: measured 4-7s with real reasoning
+// (~400-1200 thinking tokens) vs 5-10s and no thinking on 3.8 Flash at LOW
+// for the same ~300-token output. A timed-out or Google-side 5xx attempt
+// gets one retry, if enough of the request's time budget remains.
+const RANK_TIMEOUT_MS = 12_000;
+const RANK_MODEL: ModelKey = 'modelHigh';
+const RANK_RETRY_LATEST_MS = 40_000; // elapsed; leaves room under maxDuration
+
 /**
  * One request for the whole analysis step. Streams NDJSON events:
  *   {"type":"identification","name":"..."}  as soon as the plant is known
- *   {"type":"progress","stage":"questions"} consensus done, questions running
- *   {"type":"done", identification, rawDiagnoses, rankedDiagnoses, questions, usage}
+ *   {"type":"progress","stage":"questions"} opinions in, questions running
+ *   {"type":"done", identification, rawDiagnoses, rankedDiagnoses, caseNotes,
+ *     questions, usage}
  *   {"type":"error","error":"..."}
- * Ranking the consensus and generating the clarifying questions is a single
- * structured call (previously two sequential calls in two requests).
+ * caseNotes and each question's ifYes/ifNo are hidden from the user: the
+ * client hands them to the final diagnosis together with the answers.
  */
 export const POST = withApiRoute(
   'ANALYZE',
   { errorMessage: 'Failed to analyze images' },
   async ({ request, tag, signal, data, imageParts }) => {
+    const startedAt = Date.now();
     const userComment = data.userComment || '';
     const prompt = createInitialDiagnosisPrompt(userComment);
 
     // Identification runs concurrently with the diagnosis calls (the
     // diagnosis prompt does not depend on the plant name). If no plant is
-    // detected, the still-running diagnosis calls are aborted to save cost.
+    // detected, or enough opinions are in, the still-running diagnosis calls
+    // are aborted to save cost.
     const diagnosisAbort = new AbortController();
     signal?.addEventListener?.('abort', () => diagnosisAbort.abort(), {
       once: true,
@@ -99,21 +127,51 @@ export const POST = withApiRoute(
       tag: `${tag}[identify]`,
     });
 
-    const settledPromise = Promise.allSettled(
+    const opinionConfig = (thinkingLevel: ThinkingLevel) => ({
+      thinkingConfig: { thinkingLevel },
+      responseMimeType: 'application/json',
+      responseSchema: diagnosisOpinionSchema,
+    });
+
+    const settledPromise = settleWithQuorum(
       CALL_CONFIGS.map((cfg): Promise<DiagnosisAttempt> =>
         geminiCall({
           request,
           modelKey: cfg.modelKey,
           parts: [{ text: prompt }, ...imageParts],
-          generationConfig: {
-            thinkingConfig: { thinkingLevel: cfg.thinkingLevel },
-          },
+          generationConfig: opinionConfig(cfg.thinkingLevel),
           signal: diagnosisAbort.signal,
           timeoutMs: cfg.timeoutMs,
           tag: `${tag}[${cfg.variant}]`,
         }).then((r) => ({ ...r, modelKey: cfg.modelKey }))
-      )
+      ),
+      (attempt) => parseOpinion(attempt.text).length > 0,
+      OPINION_QUORUM,
+      OPINION_GRACE_MS
     );
+
+    const rankAndAsk = (opinions: OpinionItem[][], attempt: number) =>
+      geminiCall({
+        request,
+        modelKey: RANK_MODEL,
+        parts: [
+          {
+            text: createRankAndQuestionsPrompt(
+              opinions.map(formatOpinion),
+              userComment
+            ),
+          },
+          ...imageParts,
+        ],
+        generationConfig: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          responseMimeType: 'application/json',
+          responseSchema: rankAndQuestionsSchema,
+        },
+        signal,
+        timeoutMs: RANK_TIMEOUT_MS,
+        tag: `${tag}[rank+questions${attempt > 1 ? ':retry' : ''}]`,
+      });
 
     const encoder = new TextEncoder();
     const body = new ReadableStream({
@@ -150,6 +208,7 @@ export const POST = withApiRoute(
               identification: { name: '' },
               rawDiagnoses: [],
               rankedDiagnoses: '',
+              caseNotes: '',
               questions: [],
               usage: identificationUsage,
             });
@@ -157,17 +216,35 @@ export const POST = withApiRoute(
           }
 
           const settled = await settledPromise;
+          // Cancel any straggler the quorum stopped waiting for
+          diagnosisAbort.abort();
           if (signal?.aborted) throw new Error('aborted');
 
+          const skipped = settled.filter(
+            (r) =>
+              r.status === 'rejected' &&
+              r.reason instanceof SkippedSlowCallError
+          ).length;
+          if (skipped > 0) {
+            logger.debug(
+              `${tag} Proceeding without ${skipped} slow opinion(s)`
+            );
+          }
+
           const selection = collectSuccessfulDiagnoses(settled);
-          let successes = selection.successes;
-          const failures = selection.failures;
+          const failures = selection.failures.filter(
+            (f) => !f.startsWith('skipped:')
+          );
           if (failures.length > 0) {
             logger.warn(`${tag} ${failures.length}/3 calls failed:`, failures);
           }
+          let successes = selection.successes;
+          let opinions = successes
+            .map((s) => parseOpinion(s.text))
+            .filter((items) => items.length > 0);
 
-          // Single fallback layer: one capped retry if everything failed
-          if (successes.length === 0) {
+          // Single fallback layer: one retry if every opinion failed
+          if (opinions.length === 0) {
             logger.warn(`${tag} All diagnosis calls failed; one retry...`);
             try {
               const retry = await geminiCall({
@@ -175,17 +252,19 @@ export const POST = withApiRoute(
                 modelKey: 'modelMedium',
                 parts: [{ text: prompt }, ...imageParts],
                 generationConfig: {
+                  ...opinionConfig(ThinkingLevel.LOW),
                   // The cap includes thinking tokens; keep headroom so the
-                  // short answer isn't cut off after the model has thought
+                  // answer isn't cut off after the model has thought
                   maxOutputTokens: 4096,
-                  thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
                 },
                 signal,
                 timeoutMs: 20_000,
                 tag: `${tag}[retry]`,
               });
-              if (retry.text) {
+              const items = parseOpinion(retry.text);
+              if (items.length > 0) {
                 successes = [{ ...retry, modelKey: 'modelMedium' }];
+                opinions = [items];
               }
             } catch (err) {
               if (isAbortError(err)) throw err;
@@ -193,7 +272,7 @@ export const POST = withApiRoute(
             }
           }
 
-          if (successes.length === 0) {
+          if (opinions.length === 0) {
             send({
               type: 'error',
               error: 'Diagnosis service returned no results. Please try again.',
@@ -203,29 +282,27 @@ export const POST = withApiRoute(
 
           send({ type: 'progress', stage: 'questions' });
 
-          const rawDiagnoses = successes.map((s) => s.text);
           let ranked: RankAndQuestions;
           const rankUsage: { modelKey: ModelKey; usage: object }[] = [];
           try {
-            const result = await geminiCall({
-              request,
-              modelKey: 'modelMedium',
-              parts: [
-                {
-                  text: createRankAndQuestionsPrompt(rawDiagnoses, userComment),
-                },
-                ...imageParts,
-              ],
-              generationConfig: {
-                thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-                responseMimeType: 'application/json',
-                responseSchema: rankAndQuestionsSchema,
-              },
-              signal,
-              timeoutMs: 20_000,
-              tag: `${tag}[rank+questions]`,
-            });
-            rankUsage.push({ modelKey: 'modelMedium', usage: result.usage });
+            let result;
+            try {
+              result = await rankAndAsk(opinions, 1);
+            } catch (err) {
+              const elapsed = Date.now() - startedAt;
+              if (
+                signal?.aborted ||
+                !isRetryableGeminiError(err) ||
+                elapsed > RANK_RETRY_LATEST_MS
+              ) {
+                throw err;
+              }
+              logger.warn(
+                `${tag} Rank+questions failed after ${elapsed}ms, retrying once: ${(err as Error)?.message}`
+              );
+              result = await rankAndAsk(opinions, 2);
+            }
+            rankUsage.push({ modelKey: RANK_MODEL, usage: result.usage });
             ranked = parseRankAndQuestions(result.text);
           } catch (err) {
             if (isAbortError(err) || signal?.aborted) throw err;
@@ -235,7 +312,8 @@ export const POST = withApiRoute(
               `${tag} Rank+questions failed, using local fallback: ${(err as Error)?.message}`
             );
             ranked = {
-              rankedDiagnoses: fallbackRanking(rawDiagnoses),
+              rankedDiagnoses: fallbackRanking(opinions),
+              caseSummary: '',
               questions: [],
             };
           }
@@ -246,8 +324,9 @@ export const POST = withApiRoute(
           send({
             type: 'done',
             identification: { name: plantName },
-            rawDiagnoses,
+            rawDiagnoses: opinions.map(formatOpinion),
             rankedDiagnoses: ranked.rankedDiagnoses,
+            caseNotes: buildCaseNotes(ranked.caseSummary, opinions),
             questions: ranked.questions,
             usage: [
               ...identificationUsage,

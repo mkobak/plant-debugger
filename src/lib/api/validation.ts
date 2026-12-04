@@ -14,6 +14,8 @@ export const TEXT_LIMITS = {
   userComment: 2000,
   questionsAndAnswers: 4000,
   rankedDiagnoses: 1000,
+  // Built server-side (≤ MAX_CASE_NOTES_CHARS) and round-tripped by the client
+  caseNotes: 3500,
 } as const;
 
 export class ValidationError extends Error {
@@ -69,6 +71,7 @@ export function validateTextFields(fields: {
   userComment?: string;
   questionsAndAnswers?: string;
   rankedDiagnoses?: string;
+  caseNotes?: string;
 }): void {
   for (const [name, limit] of Object.entries(TEXT_LIMITS)) {
     const value = fields[name as keyof typeof TEXT_LIMITS];
