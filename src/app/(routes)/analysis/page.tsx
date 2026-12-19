@@ -50,6 +50,7 @@ export default function QuestionsPage() {
     additionalComments,
     setRawInitialDiagnoses,
     setRankedDiagnoses,
+    setCaseNotes,
     noPlantMessage,
     setNoPlantMessage,
     lastQAImagesSignature,
@@ -153,6 +154,7 @@ export default function QuestionsPage() {
 
       setRawInitialDiagnoses(analysis.rawDiagnoses);
       setRankedDiagnoses(analysis.rankedDiagnoses);
+      setCaseNotes(analysis.caseNotes);
       logger.debug('Questions generated:', analysis.questions.length);
       setQuestions(analysis.questions);
       // Record signature so we can detect changes next time
@@ -202,6 +204,7 @@ export default function QuestionsPage() {
     additionalComments,
     setRawInitialDiagnoses,
     setRankedDiagnoses,
+    setCaseNotes,
   ]);
 
   // Restore prior state on back-navigation, or start the QA run

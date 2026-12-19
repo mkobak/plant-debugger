@@ -18,7 +18,7 @@ jest.doMock('@/lib/api/costServer', () => ({
   recordUsageForRequest: (...args: any[]) => recordUsage(...args),
 }));
 
-const { geminiCall, isAbortError, GeminiTimeoutError } =
+const { geminiCall, isAbortError, GeminiTimeoutError, isRetryableGeminiError } =
   require('@/lib/api/geminiCall') as typeof import('@/lib/api/geminiCall');
 
 const fakeRequest = {} as any;
@@ -119,5 +119,29 @@ describe('isAbortError', () => {
     expect(isAbortError(new Error('aborted'))).toBe(true);
     expect(isAbortError(new Error('other'))).toBe(false);
     expect(isAbortError('aborted')).toBe(false);
+  });
+});
+
+describe('isRetryableGeminiError', () => {
+  it('retries our timeouts, 429 and 5xx, but not aborts or 4xx', () => {
+    expect(isRetryableGeminiError(new GeminiTimeoutError('slow'))).toBe(true);
+    expect(
+      isRetryableGeminiError(Object.assign(new Error('x'), { status: 504 }))
+    ).toBe(true);
+    expect(
+      isRetryableGeminiError(Object.assign(new Error('x'), { status: 429 }))
+    ).toBe(true);
+    expect(
+      isRetryableGeminiError(Object.assign(new Error('x'), { status: 400 }))
+    ).toBe(false);
+    expect(
+      isRetryableGeminiError(
+        new Error(
+          '{"error":{"code":504,"message":"Deadline expired","status":"DEADLINE_EXCEEDED"}}'
+        )
+      )
+    ).toBe(true);
+    expect(isRetryableGeminiError(new Error('aborted'))).toBe(false);
+    expect(isRetryableGeminiError(new Error('quota exceeded'))).toBe(false);
   });
 });

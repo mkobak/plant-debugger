@@ -2,53 +2,99 @@
 import { describe, it, expect } from '@jest/globals';
 import {
   parseRankAndQuestions,
-  fallbackRanking,
+  buildCaseNotes,
+  MAX_CASE_NOTES_CHARS,
 } from '@/lib/api/rankAndQuestions';
 
 describe('parseRankAndQuestions', () => {
-  it('extracts the ranking and only the non-empty questions, in order', () => {
+  it('extracts ranking, hidden case summary and questions with their meanings', () => {
     const out = parseRankAndQuestions(
       JSON.stringify({
         rankedDiagnoses: 'Root rot, Spider mites',
-        Q1: 'Has the soil stayed wet for days? ',
-        Q2: 'Do you see webbing?',
-        Q3: null,
-        Q4: '',
-        Q5: 'Was it repotted recently?',
+        caseSummary: 'Mushy stem base favors root rot.',
+        questions: [
+          {
+            question: 'Has the soil stayed wet for days? ',
+            ifYes: 'supports Root rot',
+            ifNo: 'weakens Root rot',
+          },
+          { question: '', ifYes: 'x', ifNo: 'y' },
+          { question: 'Do you see webbing?', ifYes: 'supports Spider mites' },
+        ],
       })
     );
     expect(out.rankedDiagnoses).toBe('Root rot, Spider mites');
-    expect(out.questions.map((q) => q.id)).toEqual(['q1', 'q2', 'q5']);
-    expect(out.questions[0]).toEqual({
-      id: 'q1',
-      question: 'Has the soil stayed wet for days?',
-      type: 'yes_no',
-      required: false,
-    });
+    expect(out.caseSummary).toBe('Mushy stem base favors root rot.');
+    expect(out.questions).toEqual([
+      {
+        id: 'q1',
+        question: 'Has the soil stayed wet for days?',
+        type: 'yes_no',
+        required: false,
+        ifYes: 'supports Root rot',
+        ifNo: 'weakens Root rot',
+      },
+      {
+        id: 'q2',
+        question: 'Do you see webbing?',
+        type: 'yes_no',
+        required: false,
+        ifYes: 'supports Spider mites',
+      },
+    ]);
+  });
+
+  it('caps questions at five and tolerates a missing summary', () => {
+    const out = parseRankAndQuestions(
+      JSON.stringify({
+        rankedDiagnoses: 'Root rot',
+        questions: Array.from({ length: 7 }, (_, i) => ({
+          question: `Q${i}?`,
+        })),
+      })
+    );
+    expect(out.questions.map((q) => q.id)).toEqual([
+      'q1',
+      'q2',
+      'q3',
+      'q4',
+      'q5',
+    ]);
+    expect(out.caseSummary).toBe('');
   });
 
   it('throws on empty, malformed, or ranking-less output so callers can fall back', () => {
     expect(() => parseRankAndQuestions('')).toThrow();
     expect(() => parseRankAndQuestions('{not json')).toThrow();
-    expect(() => parseRankAndQuestions('{"Q1":"x","Q2":"y"}')).toThrow(
-      /rankedDiagnoses/
-    );
+    expect(() =>
+      parseRankAndQuestions('{"questions":[{"question":"x"}]}')
+    ).toThrow(/rankedDiagnoses/);
   });
 });
 
-describe('fallbackRanking', () => {
-  it('dedupes case-insensitively in first-seen order and caps at 5', () => {
+describe('buildCaseNotes', () => {
+  it('combines the summary with each expert observation', () => {
     expect(
-      fallbackRanking([
-        'Root rot, Spider mites',
-        'spider mites, Overwatering',
-        'Sun scorch, Aphids, Thrips, Mealybugs',
+      buildCaseNotes('Pests likely.', [
+        [{ name: 'Spider mites', evidence: 'webbing under leaves' }],
+        [
+          { name: 'Thrips', evidence: 'silvery streaks' },
+          { name: 'Sun scorch', evidence: '' },
+        ],
       ])
-    ).toBe('Root rot, Spider mites, Overwatering, Sun scorch, Aphids');
+    ).toBe(
+      [
+        'Case summary: Pests likely.',
+        'Independent observations:',
+        '- Expert 1: Spider mites (seen: webbing under leaves)',
+        '- Expert 2: Thrips (seen: silvery streaks); Sun scorch',
+      ].join('\n')
+    );
   });
 
-  it('handles empty input', () => {
-    expect(fallbackRanking([])).toBe('');
-    expect(fallbackRanking(['', ' , '])).toBe('');
+  it('omits an empty summary and stays within the size bound', () => {
+    expect(buildCaseNotes('', [])).toBe('');
+    const huge = buildCaseNotes('x'.repeat(5000), []);
+    expect(huge.length).toBe(MAX_CASE_NOTES_CHARS);
   });
 });

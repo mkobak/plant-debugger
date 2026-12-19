@@ -29,11 +29,16 @@ export const POST = withApiRoute(
     const prompt = createFinalDiagnosisPrompt(
       data.questionsAndAnswers || '',
       data.userComment || '',
-      data.rankedDiagnoses || ''
+      data.rankedDiagnoses || '',
+      data.caseNotes || ''
     );
 
+    // modelHigh (Helium): Dec 19 tests vs 3.8 Flash on the same inputs gave
+    // steadier timing (first text 3.3-3.6s, done 6.7-7.1s vs 2.2-8.1s and
+    // 7.4-14s) and better use of the answers (3.8 Flash once returned a
+    // diagnosis the Q&A had ruled out), at ~$0.015 vs ~$0.004 per report.
     const stream = await geminiCallStream({
-      modelKey: 'modelMedium',
+      modelKey: 'modelHigh',
       parts: [{ text: prompt }, ...imageParts],
       // Sampling params are left at model defaults per Gemini 3 guidance
       // (lowering temperature can degrade output). Thinking is bounded to LOW
@@ -72,7 +77,7 @@ export const POST = withApiRoute(
             if (reason) finishReason = reason as string;
           }
 
-          recordUsageForRequest(request, 'modelMedium', usage);
+          recordUsageForRequest(request, 'modelHigh', usage);
           logger.debug(
             `${tag} Stream complete | finish=${finishReason} len=${fullText.length}`
           );
@@ -88,7 +93,7 @@ export const POST = withApiRoute(
           send({
             type: 'done',
             diagnosisResult,
-            usage: { modelKey: 'modelMedium', usage },
+            usage: { modelKey: 'modelHigh', usage },
           });
         } catch (error) {
           if (isAbortError(error) || signal?.aborted) {

@@ -28,6 +28,8 @@ export interface ProcessedFormData {
   images: File[];
   questionsAndAnswers?: string;
   rankedDiagnoses?: string;
+  /** Hidden analysis notes carried to the final diagnosis. */
+  caseNotes?: string;
   userComment?: string;
 }
 
@@ -37,6 +39,7 @@ export async function processFormData(
   const images: File[] = [];
   let questionsAndAnswers = '';
   let rankedDiagnoses = '';
+  let caseNotes = '';
   let userComment = '';
 
   const formDataEntries = Array.from(formData.entries());
@@ -49,6 +52,8 @@ export async function processFormData(
       questionsAndAnswers = value.toString();
     } else if (key === 'rankedDiagnoses') {
       rankedDiagnoses = value.toString();
+    } else if (key === 'caseNotes') {
+      caseNotes = value.toString();
     } else if (key === 'userComment') {
       userComment = value.toString();
     }
@@ -62,10 +67,18 @@ export async function processFormData(
     questionsAndAnswers?.length || 0,
     '| ranked len:',
     rankedDiagnoses?.length || 0,
+    '| case notes len:',
+    caseNotes?.length || 0,
     '| comment len:',
     userComment?.length || 0
   );
-  return { images, questionsAndAnswers, rankedDiagnoses, userComment };
+  return {
+    images,
+    questionsAndAnswers,
+    rankedDiagnoses,
+    caseNotes,
+    userComment,
+  };
 }
 
 export async function convertImagesToBase64(

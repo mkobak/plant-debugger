@@ -39,3 +39,75 @@ export function collectSuccessfulDiagnoses(
   }
   return { successes, failures };
 }
+
+/** Reported for a call that was still running when the quorum's grace
+ *  period ended; the caller aborts it. */
+export class SkippedSlowCallError extends Error {
+  constructor(graceMs: number) {
+    super(`skipped: still running ${graceMs}ms after quorum was reached`);
+    this.name = 'SkippedSlowCallError';
+  }
+}
+
+/**
+ * Like Promise.allSettled, but stops waiting once `quorum` calls have
+ * succeeded and a further `graceMs` has passed, so one slow call can't hold
+ * up the whole step. Calls still running at that point are reported as
+ * rejected with SkippedSlowCallError.
+ */
+export function settleWithQuorum<T>(
+  promises: Promise<T>[],
+  isSuccess: (value: T) => boolean,
+  quorum: number,
+  graceMs: number
+): Promise<PromiseSettledResult<T>[]> {
+  return new Promise((resolve) => {
+    const results: Array<PromiseSettledResult<T> | undefined> = promises.map(
+      () => undefined
+    );
+    let settledCount = 0;
+    let successCount = 0;
+    let finished = false;
+    let graceTimer: ReturnType<typeof setTimeout> | undefined;
+
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      if (graceTimer) clearTimeout(graceTimer);
+      resolve(
+        results.map(
+          (r) =>
+            r ?? {
+              status: 'rejected',
+              reason: new SkippedSlowCallError(graceMs),
+            }
+        )
+      );
+    };
+    const check = () => {
+      if (settledCount === promises.length) return finish();
+      if (successCount >= quorum && !graceTimer) {
+        graceTimer = setTimeout(finish, graceMs);
+      }
+    };
+
+    promises.forEach((promise, i) => {
+      promise.then(
+        (value) => {
+          if (finished) return;
+          results[i] = { status: 'fulfilled', value };
+          settledCount++;
+          if (isSuccess(value)) successCount++;
+          check();
+        },
+        (reason: unknown) => {
+          if (finished) return;
+          results[i] = { status: 'rejected', reason };
+          settledCount++;
+          check();
+        }
+      );
+    });
+    if (promises.length === 0) finish();
+  });
+}

@@ -27,6 +27,21 @@ export function isAbortError(error: unknown): boolean {
   );
 }
 
+/**
+ * Transient upstream failures worth one more attempt: our own timeout, rate
+ * limiting (429) and Google-side 5xx such as 504 DEADLINE_EXCEEDED. Client
+ * aborts and 4xx request errors are never retried.
+ */
+export function isRetryableGeminiError(error: unknown): boolean {
+  if (isAbortError(error)) return false;
+  if (error instanceof GeminiTimeoutError) return true;
+  const status = (error as { status?: unknown } | null)?.status;
+  if (typeof status === 'number') return status === 429 || status >= 500;
+  // The SDK sometimes only carries the code inside the JSON error message
+  const message = error instanceof Error ? error.message : '';
+  return /"code"\s*:\s*(429|5\d\d)\b/.test(message);
+}
+
 export interface GeminiCallOptions {
   /** Incoming request, used for cost accounting. */
   request: NextRequest;

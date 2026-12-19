@@ -55,6 +55,7 @@ describe('useDiagnosisFlow', () => {
           images,
           questionsAndAnswers: 'Q&A',
           rankedDiagnoses: 'Root rot, Spider mites',
+          caseNotes: 'Case summary: x',
           userComment: 'note',
         }),
       { wrapper }
@@ -69,6 +70,7 @@ describe('useDiagnosisFlow', () => {
       images,
       'Q&A',
       'Root rot, Spider mites',
+      'Case summary: x',
       'note',
       expect.anything(),
       expect.any(Function)
@@ -85,6 +87,7 @@ describe('useDiagnosisFlow', () => {
       identification: { name: 'Monstera' },
       rawDiagnoses: ['Root rot'],
       rankedDiagnoses: 'Root rot',
+      caseNotes: 'from analysis',
       questions: [],
     });
     getFinalDiagnosis.mockResolvedValue(finalResult);
@@ -107,6 +110,7 @@ describe('useDiagnosisFlow', () => {
       images,
       '',
       'Root rot',
+      'from analysis',
       '',
       expect.anything(),
       expect.any(Function)

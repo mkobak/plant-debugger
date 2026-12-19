@@ -1,6 +1,7 @@
 import {
   finalDiagnosisSchema,
   rankAndQuestionsSchema,
+  diagnosisOpinionSchema,
 } from '@/lib/api/schemas';
 
 // Basic structural tests to ensure schemas don't accidentally lose required fields or descriptions.
@@ -32,16 +33,33 @@ describe('Structured Output Schemas', () => {
   test('rankAndQuestionsSchema required fields and ordering', () => {
     expect(rankAndQuestionsSchema.required).toEqual([
       'rankedDiagnoses',
-      'Q1',
-      'Q2',
+      'caseSummary',
+      'questions',
     ]);
-    // Ranking must stream before the questions that depend on it
-    expect(rankAndQuestionsSchema.propertyOrdering[0]).toBe('rankedDiagnoses');
+    // Ranking and case summary are generated before the questions
+    expect(rankAndQuestionsSchema.propertyOrdering).toEqual([
+      'rankedDiagnoses',
+      'caseSummary',
+      'questions',
+    ]);
   });
 
-  test('rankAndQuestionsSchema descriptions preserved', () => {
+  test('rankAndQuestionsSchema question items carry their meaning', () => {
     const props: any = rankAndQuestionsSchema.properties;
-    expect(props.Q1.description).toMatch(/yes\/no question/);
+    expect(props.questions.items.required).toEqual([
+      'question',
+      'ifYes',
+      'ifNo',
+    ]);
+    expect(props.questions.items.properties.question.description).toMatch(
+      /yes\/no question/
+    );
     expect(props.rankedDiagnoses.description).toMatch(/most likely first/);
+  });
+
+  test('diagnosisOpinionSchema asks for evidence with every diagnosis', () => {
+    const items: any = diagnosisOpinionSchema.properties.diagnoses.items;
+    expect(items.required).toEqual(['name', 'evidence']);
+    expect(diagnosisOpinionSchema.properties.diagnoses.maxItems).toBe('3');
   });
 });
