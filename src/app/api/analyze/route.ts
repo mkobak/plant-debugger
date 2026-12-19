@@ -72,8 +72,10 @@ const CALL_CONFIGS: Array<{
 
 // Stop waiting once two opinions are in and the third has had this much
 // longer: a slow straggler no longer sets the pace of the questions screen.
+// 5s (was 2s) so the 3.8 Flash opinion, usually last behind the two Helium
+// ones, still lands and keeps a second model generation in the consensus.
 const OPINION_QUORUM = 2;
-const OPINION_GRACE_MS = 2_000;
+const OPINION_GRACE_MS = 5_000;
 
 // Rank+questions runs on modelHigh (Helium): measured 2.4-4.9s with real
 // reasoning (usually ~450-700 thinking tokens; Hydrogen took 4-7s) vs 5-10s
