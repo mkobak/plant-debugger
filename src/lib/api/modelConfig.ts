@@ -2,15 +2,15 @@ export type ModelKey = 'modelHigh' | 'modelMedium' | 'modelLow';
 export type ModelBucket = 'gemini-helium' | 'flash' | 'flash-lite';
 
 // Map ModelKey to concrete Gemini model names.
-// - modelHigh: the streamed final report; one consensus opinion from a
-//   different model generation (more independent of the two modelMedium
-//   opinions); rank+questions, where it is faster than 3.8 Flash and
+// - modelHigh: the streamed final report; two of the three consensus
+//   opinions; rank+questions, where it is faster than 3.8 Flash and
 //   actually reasons at LOW. Gemini Helium
 //   (Gemini 4 generation, Dec 18, 2026) replaced Hydrogen at the same price:
 //   ~1s faster per call, and Hydrogen was timing out (504) on rank+questions
 //   in Dec 19 tests. Helium defaults to HIGH thinking: every call site must
 //   set a level. `gemini-helium` is the ID Google's docs list (no 4- prefix).
-// - modelMedium: consensus opinions x2.
+// - modelMedium: the third consensus opinion, from a different model
+//   generation so the three opinions don't all share one model's blind spots.
 // - modelLow: simple short tasks (identification, no-plant message) at
 //   MINIMAL thinking (3.8 Flash has no MINIMAL level; Helium does).
 export const MODEL_BY_KEY: Record<ModelKey, string> = {

@@ -38,9 +38,10 @@ import { logger } from '@/lib/logger';
 
 export const maxDuration = 60;
 
-// Consensus: three parallel opinions. Sampling parameters stay at the model
-// defaults (Google has deprecated temperature/top_p); diversity comes from
-// mixing model generations (Gemini Helium + 3.8 Flash). All three use LOW
+// Consensus: three parallel opinions, two from Helium (the stronger model) and
+// one from 3.8 Flash. Sampling parameters stay at the model defaults (Google
+// has deprecated temperature/top_p); diversity comes from mixing model
+// generations, so a misread one model is prone to can be outvoted. All use LOW
 // thinking (Helium at LOW: ~3-4s, ~350-500 thinking tokens; its predecessor
 // Hydrogen at MEDIUM measured ~11s vs ~4-6s at LOW).
 const CALL_CONFIGS: Array<{
@@ -52,19 +53,19 @@ const CALL_CONFIGS: Array<{
   {
     modelKey: 'modelHigh',
     thinkingLevel: ThinkingLevel.LOW,
-    variant: 'deep',
-    timeoutMs: 25_000,
+    variant: 'heliumA',
+    timeoutMs: 20_000,
   },
   {
-    modelKey: 'modelMedium',
+    modelKey: 'modelHigh',
     thinkingLevel: ThinkingLevel.LOW,
-    variant: 'fastA',
+    variant: 'heliumB',
     timeoutMs: 20_000,
   },
   {
     modelKey: 'modelMedium',
     thinkingLevel: ThinkingLevel.LOW,
-    variant: 'fastB',
+    variant: 'flash',
     timeoutMs: 20_000,
   },
 ];
