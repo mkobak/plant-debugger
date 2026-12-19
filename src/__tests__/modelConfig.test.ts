@@ -5,7 +5,7 @@ import { costTracker } from '@/lib/costTracker';
 
 describe('model configuration', () => {
   it('points every tier at a current Gemini model', () => {
-    expect(MODEL_BY_KEY.modelHigh).toBe('gemini-4-hydrogen');
+    expect(MODEL_BY_KEY.modelHigh).toBe('gemini-helium');
     expect(MODEL_BY_KEY.modelMedium).toBe('gemini-3.8-flash');
     expect(MODEL_BY_KEY.modelLow).toBe('gemini-3.5-flash-lite');
   });

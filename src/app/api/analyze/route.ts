@@ -40,8 +40,9 @@ export const maxDuration = 60;
 
 // Consensus: three parallel opinions. Sampling parameters stay at the model
 // defaults (Google has deprecated temperature/top_p); diversity comes from
-// mixing model generations (Gemini 4 Hydrogen + 3.8 Flash). All three use LOW
-// thinking: Hydrogen at MEDIUM measured ~11s vs ~4-6s at LOW.
+// mixing model generations (Gemini Helium + 3.8 Flash). All three use LOW
+// thinking (Helium at LOW: ~3-4s, ~350-500 thinking tokens; its predecessor
+// Hydrogen at MEDIUM measured ~11s vs ~4-6s at LOW).
 const CALL_CONFIGS: Array<{
   modelKey: ModelKey;
   thinkingLevel: ThinkingLevel;
@@ -73,8 +74,9 @@ const CALL_CONFIGS: Array<{
 const OPINION_QUORUM = 2;
 const OPINION_GRACE_MS = 2_000;
 
-// Rank+questions runs on Hydrogen: measured 4-7s with real reasoning
-// (~400-1200 thinking tokens) vs 5-10s and no thinking on 3.8 Flash at LOW
+// Rank+questions runs on modelHigh (Helium): measured 2.4-4.9s with real
+// reasoning (usually ~450-700 thinking tokens; Hydrogen took 4-7s) vs 5-10s
+// and no thinking on 3.8 Flash at LOW
 // for the same ~300-token output. A timed-out or Google-side 5xx attempt
 // gets one retry, if enough of the request's time budget remains.
 const RANK_TIMEOUT_MS = 12_000;
