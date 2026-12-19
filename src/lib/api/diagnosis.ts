@@ -260,7 +260,7 @@ export async function getFinalDiagnosis(
         result = event.diagnosisResult as DiagnosisResult;
         if (event.usage?.usage) {
           costTracker.record({
-            modelKey: (event.usage.modelKey || 'modelMedium') as ModelKey,
+            modelKey: (event.usage.modelKey || 'modelHigh') as ModelKey,
             usage: event.usage.usage,
             route: 'final-diagnosis',
           });
